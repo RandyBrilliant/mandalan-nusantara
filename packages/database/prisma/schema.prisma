@@ -1,0 +1,459 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// --- Enums ---
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+}
+
+enum WorldStatus {
+  PREPARING
+  ACTIVE
+  ENDED
+  ARCHIVED
+}
+
+enum ResourceType {
+  PANGAN
+  KAYU
+  BATU
+  LOGAM
+  REMPAH
+}
+
+enum BuildingType {
+  MAIN_BUILDING
+  WAREHOUSE
+  GRANARY
+  BARRACKS
+  MARKETPLACE
+  EMBASSY
+  WALL
+  ACADEMY
+}
+
+enum TroopType {
+  INFANTRY
+  SPEARMAN
+  ARCHER
+  CAVALRY
+  SCOUT
+  SIEGE
+}
+
+enum TileType {
+  PLAINS
+  FOREST
+  MOUNTAIN
+  RIVER
+  COAST
+  SWAMP
+  RUINS
+}
+
+enum MarchType {
+  ATTACK
+  REINFORCE
+  SCOUT
+  TRADE
+}
+
+enum QueueStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum BattleStatus {
+  PENDING
+  RESOLVED
+}
+
+enum NpcType {
+  BANDIT_CAMP
+  PIRATE_CAMP
+  ANCIENT_RUINS
+}
+
+enum AllianceRole {
+  LEADER
+  OFFICER
+  MEMBER
+}
+
+enum ReportCategory {
+  BATTLE
+  TRADE
+  SPY
+  ALLIANCE
+  NPC
+}
+
+// --- Auth & users ---
+
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  username     String     @unique
+  passwordHash String
+  status       UserStatus @default(ACTIVE)
+  factionId    String?
+  faction      Faction?   @relation(fields: [factionId], references: [id])
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  deletedAt    DateTime?
+
+  refreshTokens   RefreshToken[]
+  villages        Village[]
+  allianceMembers AllianceMember[]
+  reports         Report[]         @relation("ReportRecipient")
+
+  @@index([status])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// --- World / season ---
+
+model World {
+  id            String      @id @default(uuid())
+  name          String
+  status        WorldStatus @default(PREPARING)
+  schemaVersion Int         @default(1)
+  mapSize       Int         @default(401)
+  startedAt     DateTime?
+  endsAt        DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  mapTiles        MapTile[]
+  villages        Village[]
+  npcCamps        NpcCamp[]
+  battles         Battle[]
+  movementQueues  MovementQueue[]
+  buildQueues     BuildQueue[]
+  trainQueues     TrainQueue[]
+  marketOffers    MarketOffer[]
+  playerRankings  PlayerRanking[]
+
+  @@index([status])
+}
+
+model Faction {
+  id        String   @id @default(uuid())
+  code      String   @unique
+  name      String
+  createdAt DateTime @default(now())
+
+  users User[]
+}
+
+// --- Map ---
+
+model MapTile {
+  id        String   @id @default(uuid())
+  worldId   String
+  world     World    @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  x         Int
+  y         Int
+  tileType  TileType @default(PLAINS)
+  createdAt DateTime @default(now())
+
+  village Village?
+  npcCamp NpcCamp?
+
+  @@unique([worldId, x, y])
+  @@index([worldId, tileType])
+}
+
+// --- Village ---
+
+model Village {
+  id        String    @id @default(uuid())
+  worldId   String
+  world     World     @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mapTileId String    @unique
+  mapTile   MapTile   @relation(fields: [mapTileId], references: [id])
+  name      String
+  pangan    Int       @default(0)
+  kayu      Int       @default(0)
+  batu      Int       @default(0)
+  logam     Int       @default(0)
+  rempah    Int       @default(0)
+  version   Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  resourceFields ResourceField[]
+  buildings      Building[]
+  troopStacks    TroopStack[]
+  buildQueues    BuildQueue[]
+  trainQueues    TrainQueue[]
+
+  attacksAsAttacker  Battle[]         @relation("AttackerVillage")
+  attacksAsDefender  Battle[]         @relation("DefenderVillage")
+  marchesFrom        MovementQueue[]  @relation("MarchOrigin")
+  marchesTo          MovementQueue[]  @relation("MarchTarget")
+  playerRankings     PlayerRanking[]
+
+  @@index([worldId, userId])
+}
+
+model ResourceField {
+  id        String       @id @default(uuid())
+  villageId String
+  village   Village      @relation(fields: [villageId], references: [id], onDelete: Cascade)
+  type      ResourceType
+  level     Int          @default(0)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@unique([villageId, type])
+}
+
+model Building {
+  id        String       @id @default(uuid())
+  villageId String
+  village   Village      @relation(fields: [villageId], references: [id], onDelete: Cascade)
+  type      BuildingType
+  level     Int          @default(0)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@unique([villageId, type])
+}
+
+model TroopStack {
+  id        String    @id @default(uuid())
+  villageId String
+  village   Village   @relation(fields: [villageId], references: [id], onDelete: Cascade)
+  type      TroopType
+  count     Int       @default(0)
+  updatedAt DateTime  @updatedAt
+
+  @@unique([villageId, type])
+}
+
+// --- Queues ---
+
+model BuildQueue {
+  id              String      @id @default(uuid())
+  worldId         String
+  world           World       @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  villageId       String
+  village         Village     @relation(fields: [villageId], references: [id], onDelete: Cascade)
+  jobId           String      @unique
+  idempotencyKey  String?     @unique
+  buildingType    BuildingType?
+  resourceFieldId String?
+  targetLevel     Int
+  status          QueueStatus @default(PENDING)
+  completesAt     DateTime
+  createdAt       DateTime    @default(now())
+
+  @@index([worldId, status, completesAt])
+  @@index([villageId])
+}
+
+model TrainQueue {
+  id             String      @id @default(uuid())
+  worldId        String
+  world          World       @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  villageId      String
+  village        Village     @relation(fields: [villageId], references: [id], onDelete: Cascade)
+  jobId          String      @unique
+  idempotencyKey String?     @unique
+  troopType      TroopType
+  quantity       Int
+  status         QueueStatus @default(PENDING)
+  completesAt    DateTime
+  createdAt      DateTime    @default(now())
+
+  @@index([worldId, status, completesAt])
+  @@index([villageId])
+}
+
+model MovementQueue {
+  id             String      @id @default(uuid())
+  worldId        String
+  world          World       @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  originId       String
+  origin         Village     @relation("MarchOrigin", fields: [originId], references: [id], onDelete: Cascade)
+  targetId       String?
+  target         Village?    @relation("MarchTarget", fields: [targetId], references: [id])
+  targetX        Int
+  targetY        Int
+  marchType      MarchType
+  jobId          String      @unique
+  idempotencyKey String?     @unique
+  troopSnapshot  Json
+  status         QueueStatus @default(PENDING)
+  arrivesAt      DateTime
+  createdAt      DateTime    @default(now())
+
+  @@index([worldId, status, arrivesAt])
+  @@index([originId])
+}
+
+// --- Combat ---
+
+model Battle {
+  id                String       @id @default(uuid())
+  worldId           String
+  world             World        @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  attackerVillageId String
+  attackerVillage   Village      @relation("AttackerVillage", fields: [attackerVillageId], references: [id])
+  defenderVillageId String?
+  defenderVillage   Village?     @relation("DefenderVillage", fields: [defenderVillageId], references: [id])
+  npcCampId         String?
+  npcCamp           NpcCamp?     @relation(fields: [npcCampId], references: [id])
+  status            BattleStatus @default(PENDING)
+  attackerSnapshot  Json
+  defenderSnapshot  Json
+  result            Json?
+  createdAt         DateTime     @default(now())
+  resolvedAt        DateTime?
+
+  report BattleReport?
+
+  @@index([worldId, createdAt])
+}
+
+model BattleReport {
+  id        String   @id @default(uuid())
+  battleId  String   @unique
+  battle    Battle   @relation(fields: [battleId], references: [id], onDelete: Cascade)
+  summary   String
+  loot      Json?
+  createdAt DateTime @default(now())
+}
+
+// --- NPC ---
+
+model NpcCamp {
+  id        String   @id @default(uuid())
+  worldId   String
+  world     World    @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  mapTileId String   @unique
+  mapTile   MapTile  @relation(fields: [mapTileId], references: [id])
+  type      NpcType
+  level     Int      @default(1)
+  troops    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  battles Battle[]
+
+  @@index([worldId, type])
+}
+
+// --- Alliance (Phase 2 schema, defined early) ---
+
+model Alliance {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  tag         String   @unique @db.VarChar(5)
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members AllianceMember[]
+}
+
+model AllianceMember {
+  id         String       @id @default(uuid())
+  allianceId String
+  alliance   Alliance     @relation(fields: [allianceId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       AllianceRole @default(MEMBER)
+  joinedAt   DateTime     @default(now())
+
+  @@unique([allianceId, userId])
+  @@unique([userId])
+}
+
+// --- Market (Phase 2 stub) ---
+
+model MarketOffer {
+  id          String      @id @default(uuid())
+  worldId     String
+  world       World       @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  sellerId    String
+  resource    ResourceType
+  amount      Int
+  priceResource ResourceType
+  priceAmount Int
+  status      QueueStatus @default(PENDING)
+  expiresAt   DateTime?
+  createdAt   DateTime    @default(now())
+
+  @@index([worldId, status])
+}
+
+// --- Reports & rankings ---
+
+model Report {
+  id          String         @id @default(uuid())
+  recipientId String
+  recipient   User           @relation("ReportRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  category    ReportCategory
+  title       String
+  body        Json
+  readAt      DateTime?
+  createdAt   DateTime       @default(now())
+
+  @@index([recipientId, createdAt])
+}
+
+model PlayerRanking {
+  id           String   @id @default(uuid())
+  worldId      String
+  world        World    @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  villageId    String
+  village      Village  @relation(fields: [villageId], references: [id], onDelete: Cascade)
+  population   Int      @default(0)
+  military     Int      @default(0)
+  economy      Int      @default(0)
+  updatedAt    DateTime @updatedAt
+
+  @@unique([worldId, villageId])
+  @@index([worldId, population])
+  @@index([worldId, military])
+  @@index([worldId, economy])
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid())
+  adminId    String
+  action     String
+  targetType String
+  targetId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}

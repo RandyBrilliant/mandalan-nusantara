@@ -1,0 +1,9 @@
+{
+  "extends": "@mandalan/tsconfig/library.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "rootDir": "src"
+  },
+  "include": ["src/**/*"]
+}

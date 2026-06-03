@@ -1,0 +1,12 @@
+{
+  "name": "@mandalan/admin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Admin panel — Phase 2+",
+  "scripts": {
+    "build": "echo \"Admin build — Phase 2\"",
+    "dev": "echo \"Admin dev — Phase 2\"",
+    "lint": "echo \"ok\"",
+    "typecheck": "echo \"ok\""
+  }
+}
